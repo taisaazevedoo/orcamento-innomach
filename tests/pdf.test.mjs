@@ -102,6 +102,16 @@ const testes = {
     assert.ok(achar(t, 'Oeste LTDA').y - achar(t, 'MUNICÍPIO').y >= 8, 'cliente sobrepõe município');
     assert.ok(achar(t, 'Fundos').y - achar(t, 'DADOS DO EQUIPAMENTO').y >= 8, 'endereço sobrepõe equipamento');
   },
+  async 'texto digitado no item não vira HTML nem se perde ao adicionar linha'() {
+    const texto = '1/2" <b>&quot;';
+    await gerarPdf('html', base, [[1, texto, texto, 10]]);
+    const r = await run(`(() => {
+      document.getElementById('addRowBtn').click();
+      const tr = document.querySelector('#itemsBody tr');
+      return [tr.querySelector('.f-un').value, tr.querySelector('.f-desc').value, tr.querySelectorAll('b').length];
+    })()`);
+    assert.deepEqual(r, [texto, texto, 0]);
+  },
   async 'assinatura fica na mesma página da observação'() {
     for (const n of [12, 14, 16, 17, 18, 19, 20, 40]) {
       const t = await gerarPdf('itens-' + n, base, Array.from({ length: n }, (_, i) => [1, 'PC', 'Item ' + (i + 1), 10]));
