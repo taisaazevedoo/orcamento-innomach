@@ -440,6 +440,8 @@ document.getElementById('pdfBtn').addEventListener('click', () => {
 
 function money(n){ return 'R$ ' + (n||0).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
 
+function qty(n){ return n.toLocaleString('pt-BR'); }
+
 function buildPdfBlob(){
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit:'mm', format:'a4' });
@@ -484,20 +486,24 @@ function buildPdfBlob(){
     cols = cols || 2;
     const colW = (pageW - marginX*2) / cols;
     doc.setFontSize(8.5);
+    doc.setFont('helvetica','normal');
+    const texts = pairs.map(p => doc.splitTextToSize(String(p[1] || '-'), colW-4));
+    let yy = y;
     pairs.forEach((p, i) => {
       const col = i % cols;
-      const row = Math.floor(i/cols);
       const x = marginX + col*colW;
-      const yy = y + row*9.5;
       doc.setTextColor(...GREY);
       doc.setFont('helvetica','bold');
       doc.text(p[0].toUpperCase(), x, yy);
       doc.setTextColor(...BLACK);
       doc.setFont('helvetica','normal');
-      doc.text(String(p[1] || '-'), x, yy+4.4, { maxWidth: colW-4 });
+      doc.text(texts[i], x, yy+4.4);
+      if (col === cols-1 || i === pairs.length-1) {
+        const lines = Math.max(...texts.slice(i-col, i+1).map(t => t.length));
+        yy += 9.5 + (lines-1)*3.5;
+      }
     });
-    const rows = Math.ceil(pairs.length/cols);
-    y += rows*9.5 + 3;
+    y = yy + 3;
   }
 
   sectionTitle('Dados do Orçamento');
@@ -527,10 +533,10 @@ function buildPdfBlob(){
 
   sectionTitle('Peças e Produtos');
   const body = state.rows
-    .filter(r => (r.descricao||'').trim() !== '')
+    .filter(r => (r.descricao||'').trim() !== '' || (parseFloat(r.qtd)||0) * (parseFloat(r.valor)||0) !== 0)
     .map((r, i) => {
       const qtd = parseFloat(r.qtd)||0, valor = parseFloat(r.valor)||0;
-      return [String(i+1), String(qtd), r.unidade||'', r.descricao||'', money(valor), money(qtd*valor)];
+      return [String(i+1), qty(qtd), r.unidade||'', (r.descricao||'').trim() || 'Sem descrição', money(valor), money(qtd*valor)];
     });
   doc.autoTable({
     startY: y,
@@ -560,9 +566,9 @@ function buildPdfBlob(){
     margin: { left: marginX, right: marginX },
     head: [['Item','Valor Unit.','Qtd/Horas','Total']],
     body: [
-      ['Hora técnica', htIncluso ? '—' : money(num('htValor')), htIncluso ? '—' : String(num('htQtd')), htIncluso ? 'NÃO INCLUSO' : money(num('htValor')*num('htQtd'))],
-      ['Hora técnica deslocamento', deslIncluso ? '—' : money(num('deslValor')), deslIncluso ? '—' : String(num('deslQtd')), deslIncluso ? 'NÃO INCLUSO' : money(num('deslValor')*num('deslQtd'))],
-      ['Deslocamento (KM ida e volta)', kmIncluso ? '—' : money(num('kmValor')), kmIncluso ? '—' : String(num('kmQtd')), kmIncluso ? 'NÃO INCLUSO' : money(num('kmValor')*num('kmQtd'))],
+      ['Hora técnica', htIncluso ? '—' : money(num('htValor')), htIncluso ? '—' : qty(num('htQtd')), htIncluso ? 'NÃO INCLUSO' : money(num('htValor')*num('htQtd'))],
+      ['Hora técnica deslocamento', deslIncluso ? '—' : money(num('deslValor')), deslIncluso ? '—' : qty(num('deslQtd')), deslIncluso ? 'NÃO INCLUSO' : money(num('deslValor')*num('deslQtd'))],
+      ['Deslocamento (KM ida e volta)', kmIncluso ? '—' : money(num('kmValor')), kmIncluso ? '—' : qty(num('kmQtd')), kmIncluso ? 'NÃO INCLUSO' : money(num('kmValor')*num('kmQtd'))],
     ],
     styles: { fontSize: 8.5, cellPadding: 2 },
     headStyles: { fillColor: BLACK, textColor: 255, fontStyle:'bold' },
@@ -584,6 +590,13 @@ function buildPdfBlob(){
   doc.text(document.getElementById('totalGeral').textContent, pageW - marginX - 4, y + 2, { align:'right' });
   y += 14;
 
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica','normal');
+  const payLines = doc.splitTextToSize(val('condPag').value || '-', pageW - marginX*2);
+  const obsLines = doc.splitTextToSize(val('observacao').value || '-', pageW - marginX*2);
+  // Condições e assinatura ficam juntas: se não couberem acima do rodapé, vão para a próxima página
+  if (y + 36.8 + (payLines.length + obsLines.length)*4 > 283) { doc.addPage(); y = 16; }
+
   sectionTitle('Condições e Observações');
   doc.setFontSize(8.5);
   doc.setTextColor(...GREY);
@@ -591,7 +604,6 @@ function buildPdfBlob(){
   doc.text('CONDIÇÃO DE PAGAMENTO', marginX, y);
   doc.setTextColor(...BLACK);
   doc.setFont('helvetica','normal');
-  const payLines = doc.splitTextToSize(val('condPag').value || '-', pageW - marginX*2);
   doc.text(payLines, marginX, y+4.4);
   y += 4.4 + payLines.length*4 + 4;
 
@@ -600,11 +612,8 @@ function buildPdfBlob(){
   doc.text('OBSERVAÇÃO', marginX, y);
   doc.setTextColor(...BLACK);
   doc.setFont('helvetica','normal');
-  const obsLines = doc.splitTextToSize(val('observacao').value || '-', pageW - marginX*2);
   doc.text(obsLines, marginX, y+4.4);
   y += 4.4 + obsLines.length*4 + 10;
-
-  if (y > 265) { doc.addPage(); y = 20; }
 
   doc.setDrawColor(...GREY);
   doc.setLineWidth(0.2);
